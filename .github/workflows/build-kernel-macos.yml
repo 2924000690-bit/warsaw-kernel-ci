@@ -1,0 +1,159 @@
+name: build-kernel-macos
+
+# REDMI K100（warsaw, SM8750）的 XNU 12377 内核。
+# 内核构建与设备无关（MACHINE=BCM2837 写死），所以先用 k90-port 原样源码编出二进制，
+# 设备差异留到运行时（DTB + cmdline）。链路与依赖见 athens-port/docs/BUILD-NOTES.md §8。
+# 只留手动触发：一轮构建数十分钟，避免误触发。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一时间只跑一个内核构建（缓存不互相踩）
+concurrency:
+  group: build-kernel-macos
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  XNU_SRC: xk/xnu-src/xnu-12377.121.6
+  KERNEL: xk/xnu-src/xnu-12377.121.6/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837
+
+jobs:
+  build:
+    # macos-26 的镜像带 Xcode 26.5（iOS/macOS 26.5 SDK），与 xnu-12377.121.6 同版本；
+    # macos-15-arm64 最高只有 Xcode 26.3，不够。
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26.5
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s /Applications/Xcode_26.5.app
+          xcodebuild -version
+          # deps-macos.sh --stage1 用这个 SDK 搭 xnu-deps/26/sdk
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install GNU make and unifdef
+        run: |
+          brew install make unifdef
+          # build-macos.sh 默认 ${MAKE:-gmake}；把 Homebrew 的 gnubin（make/gmake 4.x）放进 PATH
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          "$(brew --prefix make)/libexec/gnubin/gmake" --version | head -1
+          unifdef -V 2>&1 | head -1 || true
+
+      # 01-Makefile.patch 把 sysctl 换成了 nproc（为 Linux 兼容），macOS 没有 nproc：
+      # 缺它时 MAKEJOBS 展开成空的 --jobs=，顶层 Makefile:238 的子 make 打 usage 后退出 2
+      # （首轮失败就是这里）。给一个只包 sysctl 的 shim，不引 coreutils 以免 GNU 工具
+      # 抢在 BSD install/stat 前面。
+      - name: Provide nproc (01-Makefile.patch computes MAKEJOBS with it)
+        run: |
+          mkdir -p "$HOME/bin"
+          printf '#!/bin/sh\nexec /usr/sbin/sysctl -n hw.ncpu\n' > "$HOME/bin/nproc"
+          chmod +x "$HOME/bin/nproc"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/nproc"
+
+      - name: Report disk space
+        run: df -h /
+
+      - name: Clone the kernel repository (k90-port pinned + lx pool fix)
+        run: |
+          git clone --depth 1 -b k90-port https://github.com/iola1999/hackios-xnu-kernel.git xk
+          git -C xk fetch --depth 1 origin 4c88b015058a9af3fa78eb7dd09e7cfde30b69fb
+          git -C xk checkout FETCH_HEAD
+          python3 - <<'PY'
+          p = 'xk/tools/mk-ath12k.sh'
+          s = open(p).read()
+          old = '-DLX_POOL_MB=80u -DLX_RINGS_MB=48u -DLX_ALIGN_NATURAL'
+          new = '-DLX_POOL_MB=80u -DLX_RINGS_MB=36u -DLX_ALIGN_NATURAL'
+          assert old in s
+          open(p, 'w').write(s.replace(old, new))
+          PY
+          echo "UPSTREAM_SHA=4c88b015058a9af3fa78eb7dd09e7cfde30b69fb" >> "$GITHUB_ENV"
+
+      # 缓存整棵 xnu-src（补丁后的源码 + BUILD 对象），键=上游 commit。
+      # 命中时连 apply.sh 都跳过；mtime 一起存住，make 才能做增量。
+      - name: Restore the source + object cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: xk/xnu-src
+          key: xnu-src-${{ env.UPSTREAM_SHA }}
+
+      # 防呆：缓存里的树不是这个上游 commit 的（键变了却仍取到旧缓存）就丢掉重拉。
+      - name: Fetch XNU 12377 and apply the patches
+        run: |
+          cd xk
+          cached=$(cat xnu-src/.upstream-sha 2>/dev/null || true)
+          if [ -d xnu-src/xnu-12377.121.6 ]; then
+            if [ "$cached" = "$UPSTREAM_SHA" ]; then
+              echo "cache hit: reusing the patched tree of $UPSTREAM_SHA ($(du -sh xnu-src | cut -f1))"
+            else
+              echo "cached tree is ${cached:-unknown}, not $UPSTREAM_SHA: rebuilding it"
+              rm -rf xnu-src
+            fi
+          fi
+          if [ ! -d xnu-src/xnu-12377.121.6 ]; then
+            ./xnu26/apply.sh
+            # apply.sh 目录已存在即退出 1，这一格只有新树才会走到
+            echo "$UPSTREAM_SHA" > xnu-src/.upstream-sha
+          fi
+          test -f xnu-src/xnu-12377.121.6/makedefs/MakeInc.def
+
+      # 依赖：Xcode 的 iPhoneOS SDK 软链 + usr/local 覆盖层（TrustCache / CoreEntitlements /
+      # CodeSignature 私头、firehose 头、availability.pl）
+      - name: Fetch the build dependencies (SDK, headers, sources)
+        run: cd xk && ./xnu26/deps-macos.sh --stage1
+
+      # 必须先导头：下一步的两个 .a 用 BUILD/obj/EXPORT_HDRS 和 Kernel.framework 私头编译。
+      # 不设 NO_WIFI：build-macos.sh 在 make 之前会先跑 tools/mk-ath12k.sh（下载 Linux 7.0.14 的
+      # ath12k 与 FreeBSD 15.1 的 LinuxKPI 头，编成 ath12k.o），后面链接内核时直接用。
+      - name: Export the kernel headers
+        run: cd xk && ./xnu26/build-macos.sh exporthdrs installhdrs
+
+      - name: Build libfirehose_kernel.a and libpthread_kext.a
+        run: cd xk && ./xnu26/deps-macos.sh --stage2
+
+      # ath12k.o 已在上一步由 build-macos.sh 自动构建；这里把它链进内核，
+      # 得到和 K90 官方 v0.2.8 一样带 WiFi（WCN7850）的内核。
+      - name: Build the kernel
+        run: cd xk && ./xnu26/build-macos.sh
+
+      - name: Check the kernel
+        run: |
+          set -e
+          test -s "$KERNEL"
+          file "$KERNEL"
+          ls -l "$KERNEL"
+          shasum -a 256 "$KERNEL"
+          strings -a "$KERNEL" 2>/dev/null | grep -m1 'Darwin Kernel Version' || true
+          # ath12k 必须真编进去了。校准数据（strings 全文行数）：
+          #   未链入（弱存根）= 4；已链入且 strip 过（仅 __cstring）= 57；
+          #   K90 官方 kernel.bin = 933，其中 867 是符号表名 _ath12k*，cstring 只有 66。
+          n=$(strings -a "$KERNEL" 2>/dev/null | grep -c ath12k || true)
+          echo "ath12k strings: $n"
+          [ "$n" -ge 40 ] || { echo "ath12k is NOT linked in (mk-ath12k.sh did not run or its object was not linked)" >&2; exit 1; }
+          df -h /
+
+      - name: Upload the kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-12377-kernel
+          path: ${{ env.KERNEL }}
+          if-no-files-found: error
+          compression-level: 0
+
+      # 放最后：缓存只是下一次的加速，失败/超限不影响这次的结果；
+      # always()：构建中途失败也把已编好的对象存下来，下一轮直接续编
+      - name: Save the source + object cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: xk/xnu-src
+          key: xnu-src-${{ env.UPSTREAM_SHA }}
