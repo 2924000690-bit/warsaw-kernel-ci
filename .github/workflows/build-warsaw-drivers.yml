@@ -33,7 +33,7 @@ jobs:
           git clone --depth 1 -b k90-port https://github.com/iola1999/hackios-xnu-kernel.git xk
           git -C xk fetch --depth 1 origin 4c88b015058a9af3fa78eb7dd09e7cfde30b69fb
           git -C xk checkout FETCH_HEAD
-          base64 -d patches/warsaw-audio-camera-drivers.patch.gz.b64 | gzip -d > /tmp/warsaw-drivers.patch
+          python3 -c "import base64,gzip,pathlib; pathlib.Path('/tmp/warsaw-drivers.patch').write_bytes(gzip.decompress(base64.b64decode(pathlib.Path('patches/warsaw-audio-camera-drivers.patch.gz.b64').read_bytes())))"
           git -C xk apply /tmp/warsaw-drivers.patch
           python3 - <<'PY'
           p = 'xk/tools/mk-ath12k.sh'
