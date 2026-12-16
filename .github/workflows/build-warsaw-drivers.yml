@@ -64,8 +64,8 @@ jobs:
           [ "$n" -ge 40 ]
           rm -rf publish
           git clone --depth 1 --branch kernel-artifact "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" publish || { mkdir publish; cd publish; git init; git checkout -b kernel-artifact; git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"; cd ..; }
-          cp "$KERNEL" publish/kernel-warsaw-drivers.bin
-          (cd publish && shasum -a 256 kernel-warsaw-drivers.bin | tee kernel-warsaw-drivers.sha256 && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com" && git add kernel-warsaw-drivers.bin kernel-warsaw-drivers.sha256 && git commit -m "publish warsaw drivers kernel" && git push origin kernel-artifact)
+          cp "$KERNEL" publish/kernel-warsaw-drivers-v2.bin
+          (cd publish && shasum -a 256 kernel-warsaw-drivers-v2.bin | tee kernel-warsaw-drivers-v2.sha256 && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com" && git add kernel-warsaw-drivers-v2.bin kernel-warsaw-drivers-v2.sha256 && git commit -m "publish corrected warsaw drivers kernel" && git push origin kernel-artifact)
       - name: Upload kernel artifact
         uses: actions/upload-artifact@v4
         with:
