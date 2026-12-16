@@ -1,0 +1,39 @@
+name: publish-kernel
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/publish-kernel.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download 36u kernel artifact (run 49804504574)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 49804504574 -n xnu-12377-kernel -D dl
+          ls -l dl
+          sha256sum dl/mach.development.bcm2837 | tee kernel-36u.sha256
+
+      - name: Push kernel to kernel-artifact branch
+        run: |
+          cp dl/mach.development.bcm2837 kernel-36u.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan kernel-artifact
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          git add -f kernel-36u.bin kernel-36u.sha256
+          git commit -m "publish 36u kernel from run 49804504574"
+          git push -f origin kernel-artifact
