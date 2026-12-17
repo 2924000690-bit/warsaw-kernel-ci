@@ -28,19 +28,15 @@ jobs:
           printf '#!/bin/sh\nexec /usr/sbin/sysctl -n hw.ncpu\n' > "$HOME/bin/nproc"
           chmod +x "$HOME/bin/nproc"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - name: Clone pinned kernel and apply warsaw driver patch
+      - name: Clone pinned kernel and apply warsaw driver patches
         run: |
           git clone --depth 1 -b k90-port https://github.com/iola1999/hackios-xnu-kernel.git xk
           git -C xk fetch --depth 1 origin 4c88b015058a9af3fa78eb7dd09e7cfde30b69fb
           git -C xk checkout FETCH_HEAD
-          python3 -c "import base64,gzip,pathlib; pathlib.Path('/tmp/warsaw-drivers.patch').write_bytes(gzip.decompress(base64.b64decode(pathlib.Path('patches/warsaw-audio-camera-drivers.patch.gz.b64').read_bytes())))"
-          git -C xk apply /tmp/warsaw-drivers.patch
-          python3 - <<'PY'
-          import base64, gzip, pathlib
-          b64 = 'H4sIAAAAAAAC/+1Ya2/aSBT9HH7F3axUQcBgG5sA2WpDDElQY4ggol1V1cgejxMrxqZ+kK6q/Pe9MzaEZxOy+3ERymDje859zD13iOO5LkjSvZeAVfsRpDXX81lcs2On5rB5zQoCz7Z8tvxAqDVlkVWlYB/0eMELHPYDVK2lu7ZSrapUUWRHB0WWG5pWkCTpQP5CuVw+1Ifzc5CUSgPK/M/5eQFqJwWAEzDEAzDzZsz3AgZO5M1ZBG4YwajXNfvwqSVDcYEHNRibzVNdhuM4DY5L7YKEGAASjG7NB5iMTMgYIU5nM99jMRTt0LbVCvhOOFXE4mXLVBeLrcjZZT27bJagDKZpfKmZXwzojIxC+T+mmDayu60tJsiZjI4pGbedcRvkH7JFZU2WMQlIS+jMikkSzuD6M5n0RuP+cIA5wQujc9u56N/07/4qLWEwRRIaUZrhOEwWOImXWAEHIfdOTPErRalrFGGMyyty1R0bo+yeLldyKADuTa1/2ZN8L2E19G8wNGqG0ZeB+iF9BDuyAvrA4pIodF1vVU6hzBdebJ4w8mBFzpMVMTILn1hE0llxHnoOOnvkueiTP50S24oZ/PYR5BL8xPtH4iYNA9e7JzMvKF7d9oeEkxJTIeNupwKYZswppt61/JjlS+nsdWPjZr+xtMf4c7/bI5POAHll8UbTJEpZ9vcXrMJw1Bv37rYsX3P4cjQc3L3TVtCaxs0nRcQq74qVV0vD7YnV0uT91XLCp+CN9YpZQsI02Y580921B9fi3CzENmRWhRfE59ytKfUfKX1xDD58gPuNG/go39HFiN2TyCkuvq7AlWFgG5nkoj++E3kjnesLYlwYoxJ8gKKSwh9/QF0pleBjHrMQNVnVefpwrWf52xA/ErEkjQLyPUWtoOz/NG6l0XnfICRCeqpecNhAfDHLB6NjKQqlVrWq1U/r9vsH4wrwoQNyxVTop6ZXWqifGt9ZeUcGVoKTEYsYxGGUtSXOndCHdMZ3k6jdEeUFUtr8oyikbdFHnmHcAgeLmqD46n2rzi0/zTfoWYYUPsLHZeWXexhLv4aIowPnCI6cFOeclvLqqymvegYids8OEvgTH4O2YCsv2ZYJi2bTB2yp+9S3kjAqHouBeox+N5Fop9cV6AwG/YvODfbQrXlNzCE6OBgOelkXHT0DwwbIeu8tbPV/x5ZV+FQRE7LRenuFc994dTKoIzti1uMCVnqL83YTna8rsrbHeZHx11FaHEXdmwLhEa/v7vLuSND1rYkl/3Xm+IYOH0uLQvGUzS03SxRz0OUdbGfvFpeHp8OVJbPJZUXWHVtX1GrVkV2VuezdspKjHqwpuZ0YUooqZhQu2en7d4e5/Li9MjW4VGuw8WrVU7HWTsQWtWJK+HDQoOimmB2l1IbLKAwSGE5U+QJOahvQK6e1TWhF0dMFNPWIp1ISoxQvkfFAyiGgrxr5PRwW+wmMm22CxhYB9V8nkNYIXuRs66Wop+lLcnjKnzyHEWvuOAS7RDjLf+iAOCjPVcAu8uKERfwnAwpmfrw/tVEj10NDA7Jywt96oR02nyitqoqztqo2K02uJHGCMkIBdT5O8CJKaSJKN4+mJLI8f+0i/voN+4Y31E8Q2qZjY4OSiduebswPDPBc4aHNpk1ZkafE19vgruyE7nDS7eK0rzZhUoEghGnoMJ6ALNCcD38ZIeF+PpQF9Gedjzyk05T4itxGOCsCnnMk1eXeGukaj9DshWgfFld9Pa6OYFB3hyUtwuIqu5DZvWFxIYfNsJqrUU0MEzqXUKxXEYoTssCyfdS6MPD/BhvfON8hGxi4fE9ZQJnwpLwIvPHuwBvr+f3S5D8efxn+glSMh8V8OCz81u7w1YOCh+cz3nh5J3iB+MdC6gVJXSVJ4R9JLrWMdxEAAA=='
-          pathlib.Path('/tmp/warsaw-cam-power.patch').write_bytes(gzip.decompress(base64.b64decode(b64)))
-          PY
-          git -C xk apply /tmp/warsaw-cam-power.patch
+          for name in warsaw-audio-camera-drivers warsaw-cam-power warsaw-display-attributes; do
+            python3 -c "import base64,gzip,pathlib,sys; pathlib.Path('/tmp/'+sys.argv[1]+'.patch').write_bytes(gzip.decompress(base64.b64decode(pathlib.Path('patches/'+sys.argv[1]+'.patch.gz.b64').read_bytes())))" "$name"
+            git -C xk apply "/tmp/$name.patch"
+          done
           python3 - <<'PY'
           p = 'xk/tools/mk-ath12k.sh'
           s = open(p).read()
@@ -70,12 +66,12 @@ jobs:
           [ "$n" -ge 40 ]
           rm -rf publish
           git clone --depth 1 --branch kernel-artifact "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" publish || { mkdir publish; cd publish; git init; git checkout -b kernel-artifact; git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"; cd ..; }
-          cp "$KERNEL" publish/kernel-warsaw-drivers-v2.bin
-          (cd publish && shasum -a 256 kernel-warsaw-drivers-v2.bin | tee kernel-warsaw-drivers-v2.sha256 && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com" && git add kernel-warsaw-drivers-v2.bin kernel-warsaw-drivers-v2.sha256 && git commit -m "publish corrected warsaw drivers kernel" && git push origin kernel-artifact)
+          cp "$KERNEL" publish/kernel-warsaw-drivers-v3.bin
+          (cd publish && shasum -a 256 kernel-warsaw-drivers-v3.bin | tee kernel-warsaw-drivers-v3.sha256 && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com" && git add kernel-warsaw-drivers-v3.bin kernel-warsaw-drivers-v3.sha256 && git commit -m "publish warsaw drivers + DisplayAttributes kernel v8" && git push origin kernel-artifact)
       - name: Upload kernel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: xnu-12377-warsaw-drivers
+          name: xnu-12377-warsaw-drivers-v8
           path: ${{ env.KERNEL }}
           if-no-files-found: error
           compression-level: 0
